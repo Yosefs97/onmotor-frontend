@@ -11,7 +11,7 @@ Font.register({
   ]
 });
 
-// פונקציית הקסם - הוספנו תמיכה במרכוז (centered)
+// פונקציית הקסם - תמיכה במרכוז (centered)
 const RtlText = ({ text, style, centered }) => (
   <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: centered ? 'center' : 'flex-start' }}>
     {String(text).split(' ').map((word, index) => (
@@ -71,19 +71,18 @@ const styles = StyleSheet.create({
   customerColon: { fontSize: 11, color: '#2b2b2b', marginHorizontal: 2 },
   customerValue: { fontSize: 11, color: '#2b2b2b' },
   
-  // טבלה - שינוי ליישור ממורכז (center)
+  // טבלה - יישור ממורכז
   table: { width: '100%', marginTop: 15 },
   tableHeader: { flexDirection: 'row-reverse', backgroundColor: '#2b2b2b', padding: 8 },
-  tableHeaderText: { color: 'white', fontWeight: 'bold', fontSize: 10, textAlign: 'center' }, // שונה למרכז
+  tableHeaderText: { color: 'white', fontWeight: 'bold', fontSize: 10, textAlign: 'center' },
   tableRow: { flexDirection: 'row-reverse', borderBottomWidth: 1, borderBottomColor: '#e0e0e0', padding: 8, backgroundColor: '#ffffff', alignItems: 'center' },
-  col3: { width: '40%', textAlign: 'center' }, // שונה למרכז
-  col1: { width: '20%', textAlign: 'center' }, // שונה למרכז
+  col3: { width: '40%', textAlign: 'center' },
+  col1: { width: '20%', textAlign: 'center' },
   
-  // סיכום מחירון
+  // סיכום מחירון (ללא מע"מ)
   summaryWrapper: { flexDirection: 'row-reverse', justifyContent: 'flex-start', marginTop: 15 },
   summaryTable: { width: '50%' },
-  summaryRow: { flexDirection: 'row-reverse', borderBottomWidth: 1, borderBottomColor: '#e0e0e0', backgroundColor: '#f0f0f0' },
-  summaryTitle: { width: '60%', padding: 8, color: '#555', textAlign: 'right' },
+  summaryTitle: { width: '60%', padding: 8, textAlign: 'right' },
   summaryValue: { width: '40%', padding: 8, textAlign: 'right' },
   totalRow: { flexDirection: 'row-reverse', backgroundColor: '#d9534f' },
   totalText: { color: 'white', fontWeight: 'bold', padding: 8, textAlign: 'right' },
@@ -100,7 +99,7 @@ const styles = StyleSheet.create({
   notesText: { fontSize: 9.5, color: '#555', textAlign: 'right', marginTop: 3 }
 });
 
-const ReceiptDocument = ({ orderNumber, customer, cartItems, subTotal, vat, total, dateStr }) => (
+const ReceiptDocument = ({ orderNumber, customer, cartItems, total, dateStr }) => (
   <Document>
     <Page size="A4" style={styles.page}>
       
@@ -137,7 +136,7 @@ const ReceiptDocument = ({ orderNumber, customer, cartItems, subTotal, vat, tota
           </View>
           
           <View style={styles.mixedRow}>
-            <Text style={styles.subtitleLabel}>מספר עוסק / שותפות</Text>
+            <Text style={styles.subtitleLabel}>עוסק פטור / שותפות</Text>
             <Text style={styles.subtitleColon}>:</Text>
             <RtlText text="558641379 מ.א. / ס.ת 44 20" style={styles.subtitleValue} />
           </View>
@@ -154,7 +153,6 @@ const ReceiptDocument = ({ orderNumber, customer, cartItems, subTotal, vat, tota
             <Text style={styles.subtitleValue}>052-2304604</Text>
           </View>
 
-          {/* שורת הוואטסאפ החדשה */}
           <View style={styles.mixedRow}>
             <Text style={styles.subtitleLabel}>וואטסאפ</Text>
             <Text style={styles.subtitleColon}>:</Text>
@@ -208,30 +206,25 @@ const ReceiptDocument = ({ orderNumber, customer, cartItems, subTotal, vat, tota
           <Text style={[styles.tableHeaderText, styles.col1]}>מחיר יחידה</Text>
           <Text style={[styles.tableHeaderText, styles.col1]}>סה"כ</Text>
         </View>
-        {cartItems.map((item, i) => (
-          <View style={styles.tableRow} key={i}>
-            {/* מיכל ממורכז לשם המוצר */}
-            <View style={[styles.col3, { alignItems: 'center' }]}>
-              <RtlText centered={true} text={item.title} style={{ fontSize: 10, color: '#2b2b2b', textAlign: 'center' }} />
+        {cartItems.map((item, i) => {
+          const unitPrice = Number(item.price?.amount || 0);
+          const qty = Number(item.quantity || 0);
+          return (
+            <View style={styles.tableRow} key={i}>
+              <View style={[styles.col3, { alignItems: 'center' }]}>
+                <RtlText centered={true} text={item.title} style={{ fontSize: 10, color: '#2b2b2b', textAlign: 'center' }} />
+              </View>
+              <Text style={styles.col1}>{qty}</Text>
+              <Text style={styles.col1}>{unitPrice.toFixed(2)} ₪</Text>
+              <Text style={styles.col1}>{(unitPrice * qty).toFixed(2)} ₪</Text>
             </View>
-            <Text style={styles.col1}>{item.quantity}</Text>
-            <Text style={styles.col1}>{item.price?.amount || 0} ₪</Text>
-            <Text style={styles.col1}>{((item.price?.amount || 0) * item.quantity).toFixed(2)} ₪</Text>
-          </View>
-        ))}
+          );
+        })}
       </View>
 
-      {/* 4. סיכום מחירים */}
+      {/* 4. סיכום מחירים - מחיר סופי בלבד ללא מע"מ */}
       <View style={styles.summaryWrapper}>
         <View style={styles.summaryTable}>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryTitle}>סכום ביניים</Text>
-            <Text style={styles.summaryValue}>{subTotal} ₪</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryTitle}>מע"מ (17%)</Text>
-            <Text style={styles.summaryValue}>{vat} ₪</Text>
-          </View>
           <View style={styles.totalRow}>
             <Text style={[styles.summaryTitle, styles.totalText]}>סה"כ לתשלום</Text>
             <Text style={[styles.summaryValue, styles.totalText]}>{total} ₪</Text>
@@ -264,9 +257,7 @@ const ReceiptDocument = ({ orderNumber, customer, cartItems, subTotal, vat, tota
 );
 
 export async function generateReceiptPdf(orderNumber, customer, cartItems) {
-  const total = cartItems.reduce((sum, item) => sum + (item.price?.amount || 0) * item.quantity, 0);
-  const vat = (total - (total / 1.17)).toFixed(2);
-  const subTotal = (total / 1.17).toFixed(2);
+  const total = cartItems.reduce((sum, item) => sum + Number(item.price?.amount || 0) * Number(item.quantity || 0), 0);
   const dateStr = new Date().toLocaleDateString('he-IL', { year: 'numeric', month: 'long', day: 'numeric' });
 
   const buffer = await renderToBuffer(
@@ -274,8 +265,6 @@ export async function generateReceiptPdf(orderNumber, customer, cartItems) {
       orderNumber={orderNumber}
       customer={customer}
       cartItems={cartItems}
-      subTotal={subTotal}
-      vat={vat}
       total={total.toFixed(2)}
       dateStr={dateStr}
     />

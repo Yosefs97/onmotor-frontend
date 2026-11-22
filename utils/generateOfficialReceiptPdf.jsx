@@ -49,8 +49,7 @@ const styles = StyleSheet.create({
   col1: { width: '20%', textAlign: 'center' }, 
   summaryWrapper: { flexDirection: 'row-reverse', justifyContent: 'flex-start', marginTop: 15 },
   summaryTable: { width: '50%' },
-  summaryRow: { flexDirection: 'row-reverse', borderBottomWidth: 1, borderBottomColor: '#e0e0e0', backgroundColor: '#f0f0f0' },
-  summaryTitle: { width: '60%', padding: 8, color: '#555', textAlign: 'right' },
+  summaryTitle: { width: '60%', padding: 8, textAlign: 'right' },
   summaryValue: { width: '40%', padding: 8, textAlign: 'right' },
   totalRow: { flexDirection: 'row-reverse', backgroundColor: '#d9534f' },
   totalText: { color: 'white', fontWeight: 'bold', padding: 8, textAlign: 'right' },
@@ -62,7 +61,7 @@ const styles = StyleSheet.create({
   notesText: { fontSize: 9.5, color: '#555', textAlign: 'right', marginTop: 3 }
 });
 
-const OfficialReceiptDocument = ({ receiptNumber, orderNumber, customer, items, paymentMethod, subTotal, vat, total, dateStr }) => (
+const OfficialReceiptDocument = ({ receiptNumber, orderNumber, customer, items, paymentMethod, total, dateStr }) => (
   <Document>
     <Page size="A4" style={styles.page}>
       
@@ -100,7 +99,7 @@ const OfficialReceiptDocument = ({ receiptNumber, orderNumber, customer, items, 
           </View>
           
           <View style={styles.mixedRow}>
-            <Text style={styles.subtitleLabel}>מספר עוסק / שותפות</Text>
+            <Text style={styles.subtitleLabel}>עוסק פטור / שותפות</Text>
             <Text style={styles.subtitleColon}>:</Text>
             <RtlText text="558641379 מ.א. / ס.ת 44 20" style={styles.subtitleValue} />
           </View>
@@ -151,28 +150,25 @@ const OfficialReceiptDocument = ({ receiptNumber, orderNumber, customer, items, 
           <Text style={[styles.tableHeaderText, styles.col1]}>מחיר יחידה</Text>
           <Text style={[styles.tableHeaderText, styles.col1]}>סה"כ</Text>
         </View>
-        {items.map((item, i) => (
-          <View style={styles.tableRow} key={i}>
-            <View style={[styles.col3, { alignItems: 'center' }]}>
-              <RtlText centered={true} text={item.title} style={{ fontSize: 10, color: '#2b2b2b', textAlign: 'center' }} />
+        {items.map((item, i) => {
+          const unitPrice = Number(item.price || 0);
+          const qty = Number(item.quantity || 0);
+          return (
+            <View style={styles.tableRow} key={i}>
+              <View style={[styles.col3, { alignItems: 'center' }]}>
+                <RtlText centered={true} text={item.title} style={{ fontSize: 10, color: '#2b2b2b', textAlign: 'center' }} />
+              </View>
+              <Text style={styles.col1}>{qty}</Text>
+              <Text style={styles.col1}>{unitPrice.toFixed(2)} ₪</Text>
+              <Text style={styles.col1}>{(unitPrice * qty).toFixed(2)} ₪</Text>
             </View>
-            <Text style={styles.col1}>{item.quantity}</Text>
-            <Text style={styles.col1}>{item.price} ₪</Text>
-            <Text style={styles.col1}>{(Number(item.price) * Number(item.quantity)).toFixed(2)} ₪</Text>
-          </View>
-        ))}
+          );
+        })}
       </View>
 
+      {/* סיכום מחירים - מחיר סופי בלבד ללא מע"מ */}
       <View style={styles.summaryWrapper}>
         <View style={styles.summaryTable}>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryTitle}>סכום ביניים</Text>
-            <Text style={styles.summaryValue}>{subTotal} ₪</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryTitle}>מע"מ (17%)</Text>
-            <Text style={styles.summaryValue}>{vat} ₪</Text>
-          </View>
           <View style={styles.totalRow}>
             <Text style={[styles.summaryTitle, styles.totalText]}>סה"כ שולם</Text>
             <Text style={[styles.summaryValue, styles.totalText]}>{total} ₪</Text>
@@ -200,7 +196,7 @@ const OfficialReceiptDocument = ({ receiptNumber, orderNumber, customer, items, 
           <Text style={styles.notesTitle}>:</Text>
         </View>
         <RtlText text='תקופת האחריות למוצר תעבורה תהיה עפ"י הנחיית היצרן ולא תפחת מ-3 חודשים או 6,000 ק"מ, לפי המוקדם.' style={styles.notesText} />
-        <RtlText text="מסמך ממוחשב זה חתום דיגיטלית באופן מאובטח ומהווה קבלה רשמית על תשלום." style={[styles.notesText, { marginTop: 6 }]} />
+        <RtlText text="מסמך ממוחשב זה חתום דיגיטלית באופן מאובטח ומהווה קבלה רשמית על תשלום (עוסק פטור ממע״מ)." style={[styles.notesText, { marginTop: 6 }]} />
       </View>
 
     </Page>
@@ -208,9 +204,7 @@ const OfficialReceiptDocument = ({ receiptNumber, orderNumber, customer, items, 
 );
 
 export async function generateOfficialReceiptPdf(receiptNumber, orderNumber, customer, items, paymentMethod) {
-  const totalRaw = items.reduce((sum, item) => sum + (Number(item.price) * Number(item.quantity)), 0);
-  const vat = (totalRaw - (totalRaw / 1.17)).toFixed(2);
-  const subTotal = (totalRaw / 1.17).toFixed(2);
+  const totalRaw = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 0)), 0);
   const total = totalRaw.toFixed(2);
   const dateStr = new Date().toLocaleDateString('he-IL', { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -221,8 +215,6 @@ export async function generateOfficialReceiptPdf(receiptNumber, orderNumber, cus
       customer={customer}
       items={items}
       paymentMethod={paymentMethod}
-      subTotal={subTotal}
-      vat={vat}
       total={total}
       dateStr={dateStr}
     />
