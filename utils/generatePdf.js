@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
   notesText: { fontSize: 9.5, color: '#555', textAlign: 'right', marginTop: 3 }
 });
 
-const ReceiptDocument = ({ orderNumber, customer, cartItems, subTotal, vat, total, dateStr }) => (
+const ReceiptDocument = ({ orderNumber, customer, cartItems, total, dateStr }) => (
   <Document>
     <Page size="A4" style={styles.page}>
       
@@ -225,12 +225,7 @@ const ReceiptDocument = ({ orderNumber, customer, cartItems, subTotal, vat, tota
       <View style={styles.summaryWrapper}>
         <View style={styles.summaryTable}>
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryTitle}>סכום ביניים</Text>
-            <Text style={styles.summaryValue}>{subTotal} ₪</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryTitle}>מע"מ (17%)</Text>
-            <Text style={styles.summaryValue}>{vat} ₪</Text>
+            
           </View>
           <View style={styles.totalRow}>
             <Text style={[styles.summaryTitle, styles.totalText]}>סה"כ לתשלום</Text>
@@ -265,8 +260,7 @@ const ReceiptDocument = ({ orderNumber, customer, cartItems, subTotal, vat, tota
 
 export async function generateReceiptPdf(orderNumber, customer, cartItems) {
   const total = cartItems.reduce((sum, item) => sum + (item.price?.amount || 0) * item.quantity, 0);
-  const vat = (total - (total / 1.17)).toFixed(2);
-  const subTotal = (total / 1.17).toFixed(2);
+  
   const dateStr = new Date().toLocaleDateString('he-IL', { year: 'numeric', month: 'long', day: 'numeric' });
 
   const buffer = await renderToBuffer(
@@ -274,8 +268,7 @@ export async function generateReceiptPdf(orderNumber, customer, cartItems) {
       orderNumber={orderNumber}
       customer={customer}
       cartItems={cartItems}
-      subTotal={subTotal}
-      vat={vat}
+      
       total={total.toFixed(2)}
       dateStr={dateStr}
     />
