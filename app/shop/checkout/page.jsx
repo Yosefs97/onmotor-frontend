@@ -153,6 +153,9 @@ export default function CheckoutPage() {
       const data = await res.json();
 
       if (data.success) {
+        // שמירת האימייל עבור Google ביקורות צרכנים
+        sessionStorage.setItem("lastOrderEmail", customer.email.trim());
+
         document.cookie = "cartId=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
         localStorage.removeItem("cart");
         setCartItems([]);

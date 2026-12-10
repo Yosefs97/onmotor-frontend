@@ -2,11 +2,21 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef } from "react";
+
+const MERCHANT_ID = 5820322310;
+const ESTIMATED_DELIVERY_DAYS = 7; // שנה למספר ימי האספקה הממוצע שלך
+
+function getEstimatedDeliveryDate(daysToAdd) {
+  const date = new Date();
+  date.setDate(date.getDate() + daysToAdd);
+  return date.toISOString().split("T")[0]; // פורמט YYYY-MM-DD
+}
 
 function ThankYouContent() {
   const searchParams = useSearchParams();
   const orderNumber = searchParams.get("order");
+  const optInRendered = useRef(false);
 
   useEffect(() => {
     // וידוא הריגה: ברגע שנוחתים בעמוד התודה, מוחקים כל זכר לעגלה
@@ -15,6 +25,44 @@ function ThankYouContent() {
     // מודיע להדר (Header) שהעגלה התרוקנה כדי שהמספר יתאפס ל-0
     window.dispatchEvent(new Event("cartUpdated"));
   }, []);
+
+  useEffect(() => {
+    if (optInRendered.current || !orderNumber) return;
+
+    const customerEmail = sessionStorage.getItem("lastOrderEmail");
+    if (!customerEmail) return;
+
+    optInRendered.current = true;
+
+    const renderSurvey = () => {
+      window.gapi.load("surveyoptin", () => {
+        window.gapi.surveyoptin.render({
+          merchant_id: MERCHANT_ID,
+          order_id: String(orderNumber),
+          email: customerEmail,
+          delivery_country: "IL",
+          estimated_delivery_date: getEstimatedDeliveryDate(ESTIMATED_DELIVERY_DAYS),
+        });
+      });
+    };
+
+    if (window.gapi) {
+      renderSurvey();
+      return;
+    }
+
+    window.renderOptIn = renderSurvey;
+
+    const scriptId = "google-customer-reviews-script";
+    if (!document.getElementById(scriptId)) {
+      const script = document.createElement("script");
+      script.id = scriptId;
+      script.src = "https://apis.google.com/js/platform.js?onload=renderOptIn";
+      script.async = true;
+      script.defer = true;
+      document.body.appendChild(script);
+    }
+  }, [orderNumber]);
 
   return (
     <div dir="rtl" className="max-w-2xl mx-auto text-center py-20 px-4">

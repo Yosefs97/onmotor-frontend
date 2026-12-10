@@ -1,6 +1,7 @@
 // app/shop/layout.jsx
 import ShopHeader from "@/components/ShopHeader";
 import CartUnderHeader from "@/components/CartUnderHeader";
+import GoogleReviewsBadge from "@/components/GoogleReviewsBadge";
 import { fetchMenu } from '@/lib/shopify/fetchMenu';
 import { fetchCategoryList } from '@/lib/shop/fetchCategoryList';
 
@@ -53,6 +54,9 @@ export default async function ShopLayout({ children }) {
       <main className="container mx-auto px-0 py-0 mt-4">
         {children}
       </main>
+
+      {/* תג Google ביקורות צרכנים */}
+      <GoogleReviewsBadge />
     </div>
   );
 }
