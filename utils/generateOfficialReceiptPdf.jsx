@@ -49,8 +49,11 @@ const styles = StyleSheet.create({
   col1: { width: '20%', textAlign: 'center' }, 
   summaryWrapper: { flexDirection: 'row-reverse', justifyContent: 'flex-start', marginTop: 15 },
   summaryTable: { width: '50%' },
+  summaryRow: { flexDirection: 'row-reverse', backgroundColor: '#ffffff', borderBottomWidth: 1, borderBottomColor: '#e0e0e0', alignItems: 'center' },
   summaryTitle: { width: '60%', padding: 8, textAlign: 'right' },
   summaryValue: { width: '40%', padding: 8, textAlign: 'right' },
+  summaryText: { fontSize: 10.5, color: '#2b2b2b', textAlign: 'right' },
+  discountText: { fontSize: 10.5, color: '#166534', fontWeight: 'bold', textAlign: 'right' },
   totalRow: { flexDirection: 'row-reverse', backgroundColor: '#d9534f' },
   totalText: { color: 'white', fontWeight: 'bold', padding: 8, textAlign: 'right' },
   paymentNoticeBox: { marginTop: 25, backgroundColor: '#f0fdf4', padding: 12, borderRightWidth: 4, borderRightColor: '#22c55e', alignItems: 'flex-end', width: '100%' },
@@ -61,7 +64,18 @@ const styles = StyleSheet.create({
   notesText: { fontSize: 9.5, color: '#555', textAlign: 'right', marginTop: 3 }
 });
 
-const OfficialReceiptDocument = ({ receiptNumber, orderNumber, customer, items, paymentMethod, total, dateStr }) => (
+const OfficialReceiptDocument = ({
+  receiptNumber,
+  orderNumber,
+  customer,
+  items,
+  paymentMethod,
+  subtotal,
+  discountAmount,
+  discountLabel,
+  total,
+  dateStr
+}) => (
   <Document>
     <Page size="A4" style={styles.page}>
       
@@ -80,11 +94,11 @@ const OfficialReceiptDocument = ({ receiptNumber, orderNumber, customer, items, 
             <RtlText text={dateStr} style={[styles.date, { marginRight: 3 }]} />
           </View>
           {orderNumber && (
-             <View style={styles.dateRow}>
-               <Text style={styles.date}>עבור הזמנה</Text>
-               <Text style={styles.date}>:</Text>
-               <Text style={[styles.date, { marginRight: 3 }]}>{orderNumber.replace('#', '')}</Text>
-             </View>
+            <View style={styles.dateRow}>
+              <Text style={styles.date}>עבור הזמנה</Text>
+              <Text style={styles.date}>:</Text>
+              <Text style={[styles.date, { marginRight: 3 }]}>{orderNumber.replace('#', '')}</Text>
+            </View>
           )}
         </View>
 
@@ -166,9 +180,23 @@ const OfficialReceiptDocument = ({ receiptNumber, orderNumber, customer, items, 
         })}
       </View>
 
-      {/* סיכום מחירים - מחיר סופי בלבד ללא מע"מ */}
+      {/* סיכום מחירים - כולל סכום ביניים והנחה במידה וניתנה */}
       <View style={styles.summaryWrapper}>
         <View style={styles.summaryTable}>
+          {Number(discountAmount) > 0 && (
+            <>
+              <View style={styles.summaryRow}>
+                <Text style={[styles.summaryTitle, styles.summaryText]}>סכום ביניים</Text>
+                <Text style={[styles.summaryValue, styles.summaryText]}>{subtotal} ₪</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <View style={styles.summaryTitle}>
+                  <RtlText text={discountLabel} style={styles.discountText} />
+                </View>
+                <Text style={[styles.summaryValue, styles.discountText]}>-{discountAmount} ₪</Text>
+              </View>
+            </>
+          )}
           <View style={styles.totalRow}>
             <Text style={[styles.summaryTitle, styles.totalText]}>סה"כ שולם</Text>
             <Text style={[styles.summaryValue, styles.totalText]}>{total} ₪</Text>
@@ -203,10 +231,41 @@ const OfficialReceiptDocument = ({ receiptNumber, orderNumber, customer, items, 
   </Document>
 );
 
-export async function generateOfficialReceiptPdf(receiptNumber, orderNumber, customer, items, paymentMethod) {
-  const totalRaw = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 0)), 0);
+export async function generateOfficialReceiptPdf(
+  receiptNumber,
+  orderNumber,
+  customer,
+  items,
+  paymentMethod,
+  discount = null
+) {
+  const subtotalRaw = items.reduce(
+    (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0),
+    0
+  );
+
+  const rawDiscountVal = Math.max(0, Number(discount?.value || 0));
+  let discountAmountRaw = 0;
+  let discountLabel = "הנחה";
+
+  if (discount?.type === "percent" && rawDiscountVal > 0) {
+    const clampedPercent = Math.min(rawDiscountVal, 100);
+    discountAmountRaw = (subtotalRaw * clampedPercent) / 100;
+    discountLabel = `הנחה (${clampedPercent}%)`;
+  } else if (rawDiscountVal > 0) {
+    discountAmountRaw = Math.min(subtotalRaw, rawDiscountVal);
+  }
+
+  const totalRaw = Math.max(0, subtotalRaw - discountAmountRaw);
+
+  const subtotal = subtotalRaw.toFixed(2);
+  const discountAmount = discountAmountRaw.toFixed(2);
   const total = totalRaw.toFixed(2);
-  const dateStr = new Date().toLocaleDateString('he-IL', { year: 'numeric', month: 'long', day: 'numeric' });
+  const dateStr = new Date().toLocaleDateString('he-IL', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  });
 
   const buffer = await renderToBuffer(
     <OfficialReceiptDocument
@@ -215,6 +274,9 @@ export async function generateOfficialReceiptPdf(receiptNumber, orderNumber, cus
       customer={customer}
       items={items}
       paymentMethod={paymentMethod}
+      subtotal={subtotal}
+      discountAmount={discountAmount}
+      discountLabel={discountLabel}
       total={total}
       dateStr={dateStr}
     />
