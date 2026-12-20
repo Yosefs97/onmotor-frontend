@@ -1,9 +1,15 @@
 // app/api/order/route.js
 import { sendMail } from "@/utils/mailer";
 import { buildOrderEmail } from "@/utils/orderEmailTemplate";
-import { createShopifyOrder } from "@/lib/shopifyAdmin";
 import { generateReceiptPdf } from "@/utils/generatePdf";
 import { NextResponse } from "next/server";
+
+// ייצור מספר הזמנה ייחודי ללא תלות בשופיפיי (לדוגמה: #OM-482910)
+function generateLocalOrderNumber() {
+  const timestampPart = Date.now().toString().slice(-4);
+  const randomPart = Math.floor(10 + Math.random() * 90);
+  return `#OM-${timestampPart}${randomPart}`;
+}
 
 export async function POST(req) {
   try {
@@ -14,27 +20,21 @@ export async function POST(req) {
 
     // הגנת Honeypot - אם הבוט מילא את השדה הנסתר, חוסמים את הפעולה בשקט
     if (customer?.websiteURL && customer.websiteURL !== "") {
-        console.warn("🛡️ בוט נתפס במלכודת הדבש! חוסם בקשה.");
-        return NextResponse.json({ success: true, orderNumber: "B0T-CATCH" });
+      console.warn("🛡️ בוט נתפס במלכודת הדבש! חוסם בקשה.");
+      return NextResponse.json({ success: true, orderNumber: "B0T-CATCH" });
     }
 
     if (!customer?.email || !cart?.length) {
       return NextResponse.json({ error: "Missing fields" }, { status: 400 });
     }
 
-    // 1. יצירת ההזמנה בשופיפיי
-    let orderNumber;
-    try {
-      orderNumber = await createShopifyOrder(customer, cart);
-    } catch (shopifyErr) {
-      console.error("❌ שגיאה ביצירת הזמנה בשופיפיי:", shopifyErr.message);
-      return NextResponse.json({ error: "Shopify Error: " + shopifyErr.message }, { status: 500 });
-    }
+    // 1. ייצור מספר הזמנה עצמאי (ללא שופיפיי)
+    const orderNumber = generateLocalOrderNumber();
 
-    // 2. יצירת ה-PDF עם תפיסת השגיאה!
+    // 2. יצירת ה-PDF עם תפיסת השגיאה
     let pdfBuffer = null;
     let attachments = [];
-    let pdfDebugError = null; 
+    let pdfDebugError = null;
 
     try {
       pdfBuffer = await generateReceiptPdf(orderNumber, customer, cart);
@@ -61,7 +61,7 @@ export async function POST(req) {
       </div>`;
     }
 
-    // 4. שליחת מייל ללקוח (נקי לחלוטין)
+    // 4. שליחת מייל ללקוח
     try {
       await sendMail({
         to: customer.email,
@@ -73,23 +73,22 @@ export async function POST(req) {
       console.error("❌ שגיאה בשליחת מייל ללקוח:", mailErr);
     }
 
-    // 5. שליחת מייל למנהל החנות 
-    if (process.env.ADMIN_EMAIL) {
-      try {
-        await sendMail({
-          to: process.env.ADMIN_EMAIL,
-          subject: `📦 הזמנה חדשה ${orderNumber} – ${customer.name}`,
-          html: adminHtml,
-          attachments 
-        });
-      } catch (adminMailErr) {
-        console.error("❌ שגיאה בשליחת מייל למנהל:", adminMailErr);
-      }
+    // 5. שליחת מייל אליך (מנהל החנות)
+    const adminEmail = process.env.ADMIN_EMAIL || "onmotorparts@gmail.com";
+    try {
+      await sendMail({
+        to: adminEmail,
+        subject: `📦 הזמנה חדשה ${orderNumber} – ${customer.name}`,
+        html: adminHtml,
+        attachments
+      });
+    } catch (adminMailErr) {
+      console.error("❌ שגיאה בשליחת מייל למנהל:", adminMailErr);
     }
 
-    // 6. הריגת העגלה באגרסיביות
+    // 6. איפוס העגלה
     const response = NextResponse.json({ success: true, orderNumber });
-    
+
     response.cookies.set({
       name: 'cartId',
       value: '',
