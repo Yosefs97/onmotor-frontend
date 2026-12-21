@@ -39,7 +39,7 @@ export async function POST(req) {
       </div>
     `;
 
-    // 3. שליחה ללקוח עם הקובץ מצורף
+    // 3. שליחה ללקוח מחשבון החנות
     const attachments = [{
       filename: `OnMotor_Receipt_${receiptNumber}.pdf`,
       content: pdfBuffer,
@@ -50,7 +50,8 @@ export async function POST(req) {
       to: customer.email,
       subject: `✅ קבלה מס' ${receiptNumber} מ-OnMotor Parts`,
       html: emailHtml,
-      attachments
+      attachments,
+      account: "shop"
     });
 
     return NextResponse.json({ success: true, message: "הקבלה נשלחה בהצלחה ללקוח!" });

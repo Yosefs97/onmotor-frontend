@@ -61,26 +61,28 @@ export async function POST(req) {
       </div>`;
     }
 
-    // 4. שליחת מייל ללקוח
+    // 4. שליחת מייל ללקוח מחשבון החנות
     try {
       await sendMail({
         to: customer.email,
         subject: `✅ הזמנתך התקבלה – ${orderNumber} – OnMotor Parts`,
         html: customerHtml,
-        attachments
+        attachments,
+        account: "shop"
       });
     } catch (mailErr) {
       console.error("❌ שגיאה בשליחת מייל ללקוח:", mailErr);
     }
 
-    // 5. שליחת מייל אליך (מנהל החנות)
-    const adminEmail = process.env.ADMIN_EMAIL || "onmotorparts@gmail.com";
+    // 5. שליחת מייל אליך (מנהל החנות) מחשבון החנות
+    const adminEmail = process.env.SHOP_ADMIN_EMAIL || "onmotorparts@gmail.com";
     try {
       await sendMail({
         to: adminEmail,
         subject: `📦 הזמנה חדשה ${orderNumber} – ${customer.name}`,
         html: adminHtml,
-        attachments
+        attachments,
+        account: "shop"
       });
     } catch (adminMailErr) {
       console.error("❌ שגיאה בשליחת מייל למנהל:", adminMailErr);
