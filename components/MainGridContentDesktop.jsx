@@ -5,42 +5,76 @@ import Link from 'next/link';
 import ArticleCard from './ArticleCards/ArticleCard';
 import { labelMap, linkLabelMap } from '@/utils/labelMap';
 
-const API_URL = process.env.NEXT_PUBLIC_STRAPI_API_URL || process.env.STRAPI_API_URL;
+const STRAPI_PUBLIC_URL = process.env.NEXT_PUBLIC_STRAPI_API_URL || '';
 const PLACEHOLDER_IMG = '/default-image.jpg';
 
 /* ============================
-   פונקציות תמונה (ללא שינוי)
+   פונקציות תמונה ועזר
 ===============================*/
 function resolveImageUrl(rawUrl) {
-  if (!rawUrl) return PLACEHOLDER_IMG;
+  if (!rawUrl || typeof rawUrl !== 'string') return PLACEHOLDER_IMG;
   if (rawUrl.startsWith('http')) return rawUrl;
-  return `${API_URL}${rawUrl.startsWith('/') ? rawUrl : `/uploads/${rawUrl}`}`;
+  if (rawUrl.startsWith('/default-image')) return rawUrl;
+  if (!STRAPI_PUBLIC_URL) return PLACEHOLDER_IMG;
+  return `${STRAPI_PUBLIC_URL}${rawUrl.startsWith('/') ? rawUrl : `/uploads/${rawUrl}`}`;
 }
 
-function getMainImage(attrs) {
+function getMainImage(item, attrs) {
   let mainImage = PLACEHOLDER_IMG;
   let mainImageAlt = attrs.title || 'תמונה ראשית';
 
-  if (attrs.image?.data?.attributes?.url) {
-    mainImage = resolveImageUrl(attrs.image.data.attributes.url);
-    mainImageAlt = attrs.image.data.attributes.alternativeText || mainImageAlt;
-  } else if (attrs.image?.url) {
-    mainImage = resolveImageUrl(attrs.image.url);
-    mainImageAlt = attrs.image.alternativeText || mainImageAlt;
-  } else if (attrs.gallery?.[0]?.url) {
-    mainImage = resolveImageUrl(attrs.gallery[0].url);
-    mainImageAlt = attrs.gallery[0].alternativeText || mainImageAlt;
-  } else if (
-    Array.isArray(attrs.external_media_links) &&
-    attrs.external_media_links.length > 0
-  ) {
-    const valid = attrs.external_media_links.filter((l) => typeof l === 'string' && l.startsWith('http'));
-    if (valid.length > 1) mainImage = valid[1].trim();
-    else if (valid.length > 0) mainImage = valid[0].trim();
+  const nestedImage = attrs.image?.data?.attributes;
+  const flatImage = attrs.image?.url ? attrs.image : null;
+
+  const nestedGalleryItem = attrs.gallery?.data?.[0]?.attributes;
+  const flatGalleryItem = Array.isArray(attrs.gallery) ? attrs.gallery[0] : null;
+
+  const externalLinks = Array.isArray(attrs.external_media_links)
+    ? attrs.external_media_links.filter(
+        (l) => typeof l === 'string' && l.startsWith('http')
+      )
+    : [];
+
+  const isShopify = item._source === 'shopify' || attrs._source === 'shopify';
+
+  if (nestedImage?.url) {
+    mainImage = resolveImageUrl(nestedImage.url);
+    mainImageAlt = nestedImage.alternativeText || mainImageAlt;
+  } else if (flatImage?.url) {
+    mainImage = resolveImageUrl(flatImage.url);
+    mainImageAlt = flatImage.alternativeText || mainImageAlt;
+  } else if (nestedGalleryItem?.url) {
+    mainImage = resolveImageUrl(nestedGalleryItem.url);
+    mainImageAlt = nestedGalleryItem.alternativeText || mainImageAlt;
+  } else if (flatGalleryItem?.url) {
+    mainImage = resolveImageUrl(flatGalleryItem.url);
+    mainImageAlt = flatGalleryItem.alternativeText || mainImageAlt;
+  } else if (externalLinks.length > 0) {
+    const picked = !isShopify && externalLinks.length > 1 ? externalLinks[1] : externalLinks[0];
+    mainImage = resolveImageUrl(picked.trim());
     mainImageAlt = 'תמונה ראשית מהמדיה החיצונית';
   }
 
   return { mainImage, mainImageAlt };
+}
+
+function getSortTimestamp(article) {
+  if (article._publishedAt) {
+    const t = Date.parse(article._publishedAt);
+    if (!Number.isNaN(t)) return t;
+  }
+  if (article.date) {
+    if (String(article.date).includes('T')) {
+      const t = Date.parse(article.date);
+      if (!Number.isNaN(t)) return t;
+    }
+    const safeTime = /^\d{2}:\d{2}/.test(article.time || '')
+      ? article.time.slice(0, 5)
+      : '00:00';
+    const t = Date.parse(`${article.date}T${safeTime}:00`);
+    if (!Number.isNaN(t)) return t;
+  }
+  return 0;
 }
 
 export default function MainGridContentDesktop() {
@@ -51,76 +85,108 @@ export default function MainGridContentDesktop() {
       טעינת כתבות
    ===================*/
   useEffect(() => {
+    let isMounted = true;
+
     async function fetchArticles() {
       try {
         const res = await fetch('/api/main-grid', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
 
-        const mapped = json.data?.map((a) => {
-          const attrs = a.attributes || a;
-          const { mainImage, mainImageAlt } = getMainImage(attrs);
+        const mapped = (Array.isArray(json.data) ? json.data : [])
+          .map((a) => {
+            const attrs = a.attributes || a;
+            const { mainImage, mainImageAlt } = getMainImage(a, attrs);
 
-          // בדיקה אם יש href בעברית
-          const correctSlug = attrs.href || attrs.slug;
+            const rawSlug = attrs.href || attrs.slug || '';
+            const correctSlug = String(rawSlug)
+              .replace(/^\/?articles\//, '')
+              .replace(/^\/+/, '');
+            if (!correctSlug) return null;
 
-          return {
-            id: a.id,
-            title: attrs.title,
-            slug: correctSlug,
-            image: mainImage,
-            imageAlt: mainImageAlt,
-            category: attrs.category || 'general',
-            date: attrs.date,
-            subcategory: Array.isArray(attrs.subcategory)
-              ? attrs.subcategory
-              : [attrs.subcategory ?? 'general'],
-            description: attrs.description,
-            headline: attrs.headline || attrs.title,
-            subdescription: attrs.subdescription,
-            href: `/articles/${correctSlug}`,
-            tags: attrs.tags || [],
-          };
-        }) || [];
+            const normalizedCategory =
+              String(attrs.category || 'general').trim().toLowerCase() || 'general';
 
-        setArticles(mapped);
+            return {
+              id: a.id || correctSlug,
+              _publishedAt: a._publishedAt || attrs._publishedAt || null,
+              title: attrs.title || 'כתבה ללא כותרת',
+              slug: correctSlug,
+              image: mainImage,
+              imageAlt: mainImageAlt,
+              category: normalizedCategory,
+              date: attrs.date || '',
+              time: attrs.time || '00:00',
+              subcategory: Array.isArray(attrs.subcategory)
+                ? attrs.subcategory
+                : [attrs.subcategory ?? 'general'],
+              description: attrs.description || '',
+              headline: attrs.headline || attrs.title || 'כתבה ללא כותרת',
+              subdescription: attrs.subdescription || '',
+              href: `/articles/${correctSlug}`,
+              tags: Array.isArray(attrs.tags) ? attrs.tags : [],
+            };
+          })
+          .filter(Boolean);
+
+        if (isMounted) setArticles(mapped);
       } catch (err) {
         console.error('❌ שגיאה בטעינת כתבות:', err);
       } finally {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       }
     }
 
     fetchArticles();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   /* ===============================
      סדר קבוע של קטגוריות
   ================================*/
   const desiredOrder = ['news', 'reviews', 'blog', 'gear', 'laws'];
+  const getCategoryOrder = (category) => {
+    const idx = desiredOrder.indexOf(category);
+    return idx === -1 ? desiredOrder.length : idx;
+  };
 
   const categories = [...new Set(articles.map((a) => a.category))].sort(
-    (a, b) => desiredOrder.indexOf(a) - desiredOrder.indexOf(b)
+    (a, b) => getCategoryOrder(a) - getCategoryOrder(b)
   );
 
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] w-full bg-om-void">
         <div className="animate-pulse">
-          <img 
-            src="/OnMotorLogonoback.png" 
-            alt="Loading..." 
+          <img
+            src="/OnMotorLogonoback.png"
+            alt="Loading..."
             className="h-24 w-auto object-contain"
           />
         </div>
-        <p className="mt-4 text-om-ember font-black tracking-racing uppercase animate-bounce">טוען כתבות...</p>
+        <p className="mt-4 text-om-ember font-black tracking-racing uppercase animate-bounce">
+          טוען כתבות...
+        </p>
       </div>
     );
   }
-  if (articles.length === 0) return <p className="text-center text-om-mist bg-om-void py-16 font-bold tracking-racing uppercase">אין כתבות להצגה</p>;
 
-  const featured = [...articles]
-    .filter((a) => a.slug)
-    .sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+  if (articles.length === 0) {
+    return (
+      <p className="text-center text-om-mist bg-om-void py-16 font-bold tracking-racing uppercase">
+        אין כתבות להצגה
+      </p>
+    );
+  }
+
+  const sortedArticles = [...articles].sort(
+    (a, b) => getSortTimestamp(b) - getSortTimestamp(a)
+  );
+
+  const featured = sortedArticles[0];
 
   return (
     <div className="bg-om-void p-0 space-y-0 text-om-chrome">
@@ -131,13 +197,10 @@ export default function MainGridContentDesktop() {
       )}
 
       {categories.map((category) => {
-        const articlesInCategory = articles
-          .filter((a) => a.category === category && a.slug && a.id !== featured?.id)
-          .sort((a, b) => new Date(b.date) - new Date(a.date))
+        const articlesInCategory = sortedArticles
+          .filter((a) => a.category === category && a.id !== featured?.id)
           .slice(0, 5);
 
-        // ✅ התיקון הגדול: שינינו מ-5 ל-1.
-        // עכשיו גם אם יש רק כתבה אחת בקטגוריה, היא תוצג!
         if (articlesInCategory.length < 1) return null;
 
         const [first, second, third, fourth, fifth] = articlesInCategory;
@@ -161,7 +224,7 @@ export default function MainGridContentDesktop() {
               </Link>
             </div>
 
-            {/* 🔵 דסקטופ */}
+            {/* דסקטופ */}
             <div className="hidden md:grid grid-cols-12 gap-1 w-full">
               {first && (
                 <div className="col-span-8">
@@ -190,7 +253,7 @@ export default function MainGridContentDesktop() {
               )}
             </div>
 
-            {/* 🟢 מובייל */}
+            {/* מובייל */}
             <div className="md:hidden w-full grid grid-cols-2 gap-1">
               {first && (
                 <div className="col-span-2">
@@ -202,7 +265,6 @@ export default function MainGridContentDesktop() {
               {fourth && <ArticleCard article={fourth} size="small" />}
               {fifth && <ArticleCard article={fifth} size="small" />}
             </div>
-
           </div>
         );
       })}
