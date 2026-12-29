@@ -6,18 +6,11 @@ import ClientLayout from '@/components/ClientLayout';
 import ScrollToTopButton from '@/components/ScrollToTopButton';
 import CookieBanner from '@/components/CookieBanner';
 import Script from 'next/script';
-import { Heebo } from 'next/font/google';
 import { getMainImage } from '@/utils/resolveMainImage';
 import { getAllArticles } from '@/lib/articles';
 import AdvertisingPopup from '@/components/AdvertisingPopup';
 import WhatsAppSlideIn from '@/components/WhatsAppSlideIn';
 import MarketingPopup from '@/components/MarketingPopup';
-
-const heebo = Heebo({
-  subsets: ['hebrew', 'latin'],
-  weight: ['400', '500', '700'],
-  display: 'swap',
-});
 
 const TICKER_KEYWORDS = ['חדשנות', '2026', 'חוק וסדר'];
 const DEFAULT_SIDEBAR_IMG = '/full_Logo_v2.jpg';
@@ -282,7 +275,7 @@ export default async function RootLayout({ children }) {
   };
 
   return (
-    <html lang="he" dir="rtl" className={heebo.className}>
+    <html lang="he" dir="rtl">
       <head>
         {/* הזרקת קוד הגנה ראשון ב-Head למניעת קריסה בדפדפן פייסבוק */}
         <script
@@ -301,6 +294,14 @@ export default async function RootLayout({ children }) {
         <meta property="fb:app_id" content="1702134291174147" />
         <meta property="fb:pages" content="1671844356419083" />
         <meta property="article:publisher" content="https://www.facebook.com/OnMotorMedia" />
+
+        {/* ---- Google Fonts (Heebo) במקום next/font/google למניעת שגיאת Turbopack ---- */}
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&display=swap"
+          rel="stylesheet"
+        />
 
         {/* ---- Google AdSense Snippets ---- */}
         <meta name="google-adsense-account" content="ca-pub-8875204562020254" />
