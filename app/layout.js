@@ -8,6 +8,7 @@ import CookieBanner from '@/components/CookieBanner';
 import Script from 'next/script';
 import { Heebo } from 'next/font/google';
 import { getMainImage } from '@/utils/resolveMainImage';
+import { getAllArticles } from '@/lib/articles';
 import AdvertisingPopup from '@/components/AdvertisingPopup';
 import WhatsAppSlideIn from '@/components/WhatsAppSlideIn';
 import MarketingPopup from '@/components/MarketingPopup';
@@ -18,6 +19,9 @@ const heebo = Heebo({
   display: 'swap',
 });
 
+const TICKER_KEYWORDS = ['חדשנות', '2026', 'חוק וסדר'];
+const DEFAULT_SIDEBAR_IMG = '/full_Logo_v2.jpg';
+
 // --- Metadata ---
 export const metadata = {
   metadataBase: new URL("https://www.onmotormedia.com"),
@@ -27,14 +31,14 @@ export const metadata = {
   },
   description:
     "מגזין אופנועים ישראלי מוביל – חדשות אופנועים, סקירות דגמים, סקירת ציוד ומבחני דרך. כל מה שרוכב בישראל צריך לדעת.",
-  
+
   keywords: ["אופנועים", "מגזין אופנועים", "סקירות אופנועים", "חדשות רכב", "OnMotor Media", "יוסף סבג", "CF Moto", "מבחני דרכים"],
-  
+
   authors: [{ name: 'יוסף סבג', url: 'https://www.onmotormedia.com' }, { name: 'אסף אפרים' }],
 
   icons: {
     icon: [
-      { url: '/favicon.ico', sizes: 'any' }, 
+      { url: '/favicon.ico', sizes: 'any' },
       { url: '/favicon_32x32.png', sizes: '32x32', type: 'image/png' },
       { url: '/favicon-96x96.png', sizes: '96x96', type: 'image/png' },
       { url: '/web-app-manifest-192x192.png', sizes: '192x192', type: 'image/png' },
@@ -62,7 +66,7 @@ export const metadata = {
     locale: "he_IL",
     type: "website",
   },
-  
+
   twitter: {
     card: "summary_large_image",
     title: "OnMotor Media – מגזין אופנועים ישראלי",
@@ -70,35 +74,53 @@ export const metadata = {
       "חדשות אופנועים, סקירות דגמים לקהילת הרוכבים של ישראל.",
     images: ["/full_Logo_v2.jpg"],
   },
-  
-  // אפשרות נוספת ומומלצת ב-Next.js היא להוסיף את תג המטא גם כאן ב-metadata
+
   other: {
     "google-adsense-account": "ca-pub-8875204562020254",
   },
 };
 
-// ... פונקציות עזר ...
-async function getTickerHeadlines() {
-  const API_URL = process.env.STRAPI_API_URL;
-  try {
-    const url = `${API_URL}/api/articles?filters[$or][0][tags_txt][$contains]=חדשנות&filters[$or][1][tags_txt][$contains]=2026&filters[$or][2][tags_txt][$contains]=חוק וסדר&sort=publishedAt:desc&populate=*`;
-    const res = await fetch(url, { next: { revalidate: 300 } });
-    const data = await res.json();
-    if (data?.data?.length > 0) {
-      return data.data.map((article) => {
-        const attrs = article.attributes || article;
-        const correctSlug = attrs.href || attrs.slug;
-        return {
-          text: attrs.headline || attrs.title || "כתבה ללא כותרת",
-          link: `/articles/${correctSlug}`,
-        };
-      });
-    }
-    return [];
-  } catch (err) {
-    console.error("Ticker Error:", err);
-    return [];
+// --- פונקציות עזר ---
+function cleanSlug(rawSlug) {
+  return String(rawSlug || '')
+    .replace(/^\/?articles\//, '')
+    .replace(/^\/+/, '');
+}
+
+function hasAnyTagKeyword(article, keywords) {
+  const a = article.attributes || article;
+  const loweredKeywords = keywords.map((k) => k.toLowerCase());
+
+  if (typeof a.tags_txt === 'string' && a.tags_txt.trim()) {
+    const txt = a.tags_txt.toLowerCase();
+    if (loweredKeywords.some((k) => txt.includes(k))) return true;
   }
+
+  if (Array.isArray(a.tags)) {
+    return a.tags.some((tag) => {
+      const name = (typeof tag === 'string' ? tag : tag?.name || '').toLowerCase();
+      return name && loweredKeywords.some((k) => name.includes(k));
+    });
+  }
+
+  return false;
+}
+
+function extractShopifyImage(a) {
+  const featured = a.image?.data?.attributes?.url;
+  if (featured) return featured;
+
+  const firstGallery = a.gallery?.data?.[0]?.attributes?.url;
+  if (firstGallery) return firstGallery;
+
+  if (Array.isArray(a.external_media_links)) {
+    const firstHttp = a.external_media_links.find(
+      (x) => typeof x === 'string' && x.startsWith('http')
+    );
+    if (firstHttp) return firstHttp.trim();
+  }
+
+  return DEFAULT_SIDEBAR_IMG;
 }
 
 function extractDomainName(url) {
@@ -114,83 +136,117 @@ function extractDomainName(url) {
   }
 }
 
-async function getSidebarData() {
+function buildTickerHeadlines(allArticles) {
+  try {
+    return allArticles
+      .filter((article) => hasAnyTagKeyword(article, TICKER_KEYWORDS))
+      .map((article) => {
+        const attrs = article.attributes || article;
+        const correctSlug = cleanSlug(attrs.href || attrs.slug);
+        if (!correctSlug) return null;
+
+        return {
+          text: attrs.headline || attrs.title || "כתבה ללא כותרת",
+          link: `/articles/${correctSlug}`,
+        };
+      })
+      .filter(Boolean);
+  } catch (err) {
+    console.error("Ticker Error:", err);
+    return [];
+  }
+}
+
+async function fetchPopularsFromStrapi() {
   const API_URL = process.env.STRAPI_API_URL;
-  const PUBLIC_URL = process.env.NEXT_PUBLIC_STRAPI_API_URL || API_URL;
+  if (!API_URL) return [];
 
-  const fetchStrapi = async (endpoint, query) => {
-    try {
-      const url = `${API_URL}/api/${endpoint}?${query}`;
-      const res = await fetch(url, { next: { revalidate: 300 } });
-      if (!res.ok) return [];
-      const json = await res.json();
-      return json.data || [];
-    } catch (e) {
-      console.error(`Error fetching ${endpoint}:`, e);
-      return [];
-    }
-  };
+  try {
+    const url = `${API_URL}/api/populars?sort=date:desc&pagination[limit]=20&populate=*`;
+    const res = await fetch(url, { next: { revalidate: 300 } });
+    if (!res.ok) return [];
+    const json = await res.json();
+    return json.data || [];
+  } catch (e) {
+    console.error('Error fetching populars:', e);
+    return [];
+  }
+}
 
-  const normalizeItem = (item) => {
-    const a = item.attributes || item;
-    
-    let autoSource = '';
-    if (a.url) {
-      if (a.url.includes('youtube.com') || a.url.includes('youtu.be')) autoSource = 'YouTube';
-      else if (a.url.includes('tiktok.com')) autoSource = 'TikTok';
-      else if (a.url.includes('instagram.com')) autoSource = 'Instagram';
-      else if (a.url.includes('facebook.com')) autoSource = 'Facebook';
-      else autoSource = extractDomainName(a.url);
-    }
+function normalizeSidebarItem(item) {
+  const API_URL = process.env.STRAPI_API_URL;
+  const PUBLIC_URL = process.env.NEXT_PUBLIC_STRAPI_API_URL || API_URL || '';
+  const a = item.attributes || item;
 
+  let autoSource = '';
+  if (a.url) {
+    if (a.url.includes('youtube.com') || a.url.includes('youtu.be')) autoSource = 'YouTube';
+    else if (a.url.includes('tiktok.com')) autoSource = 'TikTok';
+    else if (a.url.includes('instagram.com')) autoSource = 'Instagram';
+    else if (a.url.includes('facebook.com')) autoSource = 'Facebook';
+    else autoSource = extractDomainName(a.url);
+  }
+
+  let finalImageUrl = DEFAULT_SIDEBAR_IMG;
+
+  // לכתבות שופיפי שולפים ישירות בלי תלות ב-resolveMainImage; ל-Strapi ו-populars שומרים על הלוגיקה הקיימת
+  if (item._source === 'shopify') {
+    finalImageUrl = extractShopifyImage(a);
+  } else {
     const { mainImage } = getMainImage(a);
-    let finalImageUrl = '/full_Logo_v2.jpg';
-    
-    if (mainImage && mainImage !== '/full_Logo_v2.jpg') {
+    if (mainImage && mainImage !== DEFAULT_SIDEBAR_IMG) {
       if (mainImage.startsWith('http')) {
         finalImageUrl = mainImage;
-      } else {
+      } else if (PUBLIC_URL) {
         finalImageUrl = `${PUBLIC_URL}${mainImage.startsWith('/') ? '' : '/'}${mainImage}`;
       }
     }
+  }
 
-    const correctSlug = a.href || a.slug;
-
-    return {
-      id: item.id,
-      title: a.title || a.name || '',
-      slug: correctSlug,
-      description: a.description || '',
-      image: finalImageUrl,
-      date: a.date?.split('T')[0] || a.publishedAt?.split('T')[0] || '',
-      url: a.url || (correctSlug ? `/articles/${correctSlug}` : null),
-      views: a.views ?? null,
-      source: a.source || autoSource,
-    };
-  };
-
-  const [latestRaw, onRoadRaw, popularRaw, iroadsRaw] = await Promise.all([
-    fetchStrapi('articles', 'sort=date:desc&pagination[limit]=20&populate=*'),
-    fetchStrapi('articles', 'filters[tags_txt][$contains]=iroads&sort=date:desc&pagination[limit]=20&populate=*'),
-    fetchStrapi('populars', 'sort=date:desc&pagination[limit]=20&populate=*'),
-    fetchStrapi('articles', 'filters[tags_txt][$contains]=iroads&sort=publishedAt:desc&pagination[limit]=5&populate=*')
-  ]);
+  const correctSlug = cleanSlug(a.href || a.slug);
+  const rawDate = a.date || a._publishedAt || a.publishedAt || '';
+  const formattedDate = typeof rawDate === 'string' ? rawDate.split('T')[0] : '';
 
   return {
-    latest: latestRaw.map(normalizeItem),
-    onRoad: onRoadRaw.map(normalizeItem),
-    popular: popularRaw.map(normalizeItem),
-    iroads: iroadsRaw.map(normalizeItem)
+    id: item.id || correctSlug,
+    title: a.title || a.name || '',
+    slug: correctSlug,
+    description: a.description || '',
+    image: finalImageUrl,
+    date: formattedDate,
+    url: a.url || (correctSlug ? `/articles/${correctSlug}` : null),
+    views: a.views ?? null,
+    source: a.source || autoSource,
+  };
+}
+
+function buildSidebarData(allArticles, popularRaw) {
+  const latestRaw = allArticles.slice(0, 20);
+  const iroadsFiltered = allArticles.filter((article) =>
+    hasAnyTagKeyword(article, ['iroads'])
+  );
+
+  return {
+    latest: latestRaw.map(normalizeSidebarItem),
+    onRoad: iroadsFiltered.slice(0, 20).map(normalizeSidebarItem),
+    popular: popularRaw.map(normalizeSidebarItem),
+    iroads: iroadsFiltered.slice(0, 5).map(normalizeSidebarItem),
   };
 }
 
 // --- RootLayout ---
 
 export default async function RootLayout({ children }) {
-  const tickerDataPromise = getTickerHeadlines();
-  const sidebarDataPromise = getSidebarData();
+  const [allArticles, popularRaw] = await Promise.all([
+    getAllArticles({ revalidate: 300 }).catch((err) => {
+      console.error('Layout getAllArticles error:', err);
+      return [];
+    }),
+    fetchPopularsFromStrapi(),
+  ]);
 
-  const [tickerHeadlines, sidebarData] = await Promise.all([tickerDataPromise, sidebarDataPromise]);
+  const tickerHeadlines = buildTickerHeadlines(allArticles);
+  const sidebarData = buildSidebarData(allArticles, popularRaw);
 
   const schemaData = {
     "@context": "https://schema.org",
@@ -245,11 +301,11 @@ export default async function RootLayout({ children }) {
         <meta property="fb:app_id" content="1702134291174147" />
         <meta property="fb:pages" content="1671844356419083" />
         <meta property="article:publisher" content="https://www.facebook.com/OnMotorMedia" />
-        
+
         {/* ---- Google AdSense Snippets ---- */}
         <meta name="google-adsense-account" content="ca-pub-8875204562020254" />
-        <script 
-          async 
+        <script
+          async
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8875204562020254"
           crossOrigin="anonymous"
         ></script>
@@ -269,7 +325,7 @@ export default async function RootLayout({ children }) {
 
         <AuthModalProvider>
           <ScrollToTopButton />
-          
+
           <ClientLayout tickerHeadlines={tickerHeadlines} sidebarData={sidebarData}>
             {children}
           </ClientLayout>
@@ -280,11 +336,11 @@ export default async function RootLayout({ children }) {
 
         <Script src="https://cdn.enable.co.il/licenses/enable-L491236ornf8p4x2-1025-75004/init.js"
                 strategy="lazyOnload" />
-                
+
         {/* הערה: הסרנו מכאן את הסקריפט של פייסבוק (facebook-jssdk).
             הוא נטען כעת ישירות ובצורה מבוקרת מתוך קומפוננטת FacebookComments.jsx
         */}
-        
+
         {/*<AdvertisingPopup />
         <WhatsAppSlideIn />
         <MarketingPopup />*/}
