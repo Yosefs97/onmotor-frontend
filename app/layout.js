@@ -295,7 +295,7 @@ export default async function RootLayout({ children }) {
           }}
         />
         <meta property="fb:app_id" content="1702134291174147" />
-        <meta property="fb:pages" content="1671844356419083" />
+        <meta property="fb:pages" content="61551784342447" />
         <meta property="article:publisher" content="https://www.facebook.com/OnMotorMedia" />
 
         {/* ---- Google Fonts (Heebo) במקום next/font/google למניעת שגיאת Turbopack ---- */}
