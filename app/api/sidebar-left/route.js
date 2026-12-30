@@ -1,19 +1,21 @@
 // app/api/sidebar-left/route.js
 import { NextResponse } from 'next/server';
 import { getMainImage } from '@/utils/resolveMainImage';
+import { getAllArticles } from '@/lib/articles';
 
 const STRAPI_URL = process.env.STRAPI_API_URL;
+const DEFAULT_SIDEBAR_IMG = '/full_Logo_v2.jpg';
 
 export const revalidate = 120;
 
-/* 🧩 דומיין נקי */
+/* דומיין נקי */
 function extractDomainName(url) {
   try {
     const host = new URL(url).hostname.replace('www.', '');
     const parts = host.split('.');
     let base = '';
-    if (parts.length >= 3 && ['co','org','net'].includes(parts[parts.length-2])) {
-      base = parts[parts.length-3];
+    if (parts.length >= 3 && ['co', 'org', 'net'].includes(parts[parts.length - 2])) {
+      base = parts[parts.length - 3];
     } else {
       base = parts[0];
     }
@@ -23,7 +25,38 @@ function extractDomainName(url) {
   }
 }
 
-/* fetch ל-Strapi */
+function cleanSlug(rawSlug) {
+  return String(rawSlug || '')
+    .replace(/^\/?articles\//, '')
+    .replace(/^\/+/, '');
+}
+
+// בודק אך ורק tags_txt כדי לשמור על הפרדה מהתגיות הציבוריות (tags)
+function hasTagKeyword(article, keyword) {
+  const a = article.attributes || article;
+  if (typeof a.tags_txt !== 'string' || !a.tags_txt.trim()) return false;
+
+  return a.tags_txt.toLowerCase().includes(keyword.toLowerCase());
+}
+
+function extractShopifyImage(a) {
+  const featured = a.image?.data?.attributes?.url;
+  if (featured) return featured;
+
+  const firstGallery = a.gallery?.data?.[0]?.attributes?.url;
+  if (firstGallery) return firstGallery;
+
+  if (Array.isArray(a.external_media_links)) {
+    const firstHttp = a.external_media_links.find(
+      (x) => typeof x === 'string' && x.startsWith('http')
+    );
+    if (firstHttp) return firstHttp.trim();
+  }
+
+  return DEFAULT_SIDEBAR_IMG;
+}
+
+/* fetch ל-Strapi (כרגע עבור populars בלבד) */
 async function fetchFromStrapi(path) {
   if (!STRAPI_URL) return [];
 
@@ -42,11 +75,10 @@ async function fetchFromStrapi(path) {
   }
 }
 
-/* 🎯 normalizeItem */
+/* normalizeItem */
 function normalizeItem(obj) {
   const a = obj.attributes || obj;
 
-  // 🔵 מקור
   let autoSource = '';
   if (a.url) {
     if (a.url.includes('youtube.com') || a.url.includes('youtu.be'))
@@ -61,23 +93,26 @@ function normalizeItem(obj) {
       autoSource = extractDomainName(a.url);
   }
 
-  // 🔴 תמונה — לפי getMainImage המקורי
-  const { mainImage } = getMainImage(a);
+  let finalImage = DEFAULT_SIDEBAR_IMG;
+  if (obj._source === 'shopify' || a._source === 'shopify') {
+    finalImage = extractShopifyImage(a);
+  } else {
+    const { mainImage } = getMainImage(a);
+    if (mainImage) finalImage = mainImage;
+  }
 
-  // ✅ תיקון: שימוש ב-href אם קיים
-  const correctSlug = a.href || a.slug;
+  const correctSlug = cleanSlug(a.href || a.slug);
+  const rawDate = a.date || a._publishedAt || a.publishedAt || '';
+  const formattedDate = typeof rawDate === 'string' ? rawDate.split('T')[0] : '';
 
   return {
-    id: obj.id,
+    id: obj.id || correctSlug,
     title: a.title || a.name || '',
     slug: correctSlug,
     description: a.description || '',
-    image: mainImage,
-    date: a.date?.split('T')[0] || a.publishedAt?.split('T')[0] || '',
-
-    // 🟢 url פנימי או חיצוני - עם ה-slug הנכון
+    image: finalImage,
+    date: formattedDate,
     url: a.url || (correctSlug ? `/articles/${correctSlug}` : ''),
-
     views: a.views ?? null,
     source: a.source || autoSource,
   };
@@ -85,22 +120,18 @@ function normalizeItem(obj) {
 
 export async function GET() {
   try {
-    // 1️⃣ אחרונים
-    const latestRaw = await fetchFromStrapi(
-      '/api/articles?sort=date:desc&pagination[limit]=20&populate=*'
-    );
-    const latest = latestRaw.map(normalizeItem);
+    const [allArticles, popularRaw] = await Promise.all([
+      getAllArticles({ revalidate: 120 }),
+      fetchFromStrapi('/api/populars?sort=date:desc&pagination[limit]=20&populate=*'),
+    ]);
 
-    // 2️⃣ בדרכים
-    const onRoadRaw = await fetchFromStrapi(
-      '/api/articles?filters[tags_txt][$contains]=iroads&sort=date:desc&pagination[limit]=20&populate=*'
-    );
-    const onRoad = onRoadRaw.map(normalizeItem);
+    const latest = allArticles.slice(0, 20).map(normalizeItem);
 
-    // 3️⃣ פופולרי
-    const popularRaw = await fetchFromStrapi(
-      '/api/populars?sort=date:desc&pagination[limit]=20&populate=*'
-    );
+    const onRoad = allArticles
+      .filter((article) => hasTagKeyword(article, 'iroads'))
+      .slice(0, 20)
+      .map(normalizeItem);
+
     const popular = popularRaw.map(normalizeItem);
 
     return NextResponse.json({

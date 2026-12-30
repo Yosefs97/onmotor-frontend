@@ -4,53 +4,73 @@ export const revalidate = 60;
 import React from "react";
 import MainGridContentDesktop from "@/components/MainGridContentDesktop";
 import PageContainer from "@/components/PageContainer";
+import { getAllArticles } from "@/lib/articles";
 
 /* -----------------------------------------------------------
-   ⚙️ טעינת כתבות מ־Strapi (Server Component)
+   טעינת כתבות מאוחדת (Shopify + Strapi) בצד השרת
+   מעבירים רק שדות קלים כדי לא לנפח את העמוד עם content/contentHtml
 ----------------------------------------------------------- */
 async function fetchArticles() {
-  const base = process.env.STRAPI_API_URL;
-  if (!base) return [];
-
-  // ✅ מוודאים ש-href נמצא ברשימת השדות
-  const url =
-    `${base}/api/articles?` +
-    `fields=title,slug,href,category,date,headline,subdescription,description,tags_txt&` +
-    `populate[image][fields]=url,alternativeText&` +
-    `populate[gallery][fields]=url,alternativeText&` +
-    `populate[external_media_links]=*&` +
-    `pagination[limit]=120&` +
-    `sort=date:desc`;
-
   try {
-    const res = await fetch(url, {
-      next: { revalidate: 3600 },
-    });
+    const allArticles = await getAllArticles({ revalidate: 60 });
 
-    if (!res.ok) return [];
+    return allArticles
+      .map((item) => {
+        const attrs = item.attributes || item;
+        const rawSlug = attrs.href || attrs.slug || "";
+        const correctSlug = String(rawSlug)
+          .replace(/^\/?articles\//, "")
+          .replace(/^\/+/, "");
 
-    const json = await res.json();
+        if (!correctSlug) return null;
 
-    return json.data.map((item) => {
-      // ✅ חישוב הסלאג הנכון (עברית אם יש, אנגלית אם אין)
-      const correctSlug = item.attributes.href || item.attributes.slug;
+        const firstGalleryItem = Array.isArray(attrs.gallery)
+          ? attrs.gallery[0] || null
+          : attrs.gallery?.data?.[0] || null;
 
-      return {
-        id: item.id,
-        ...item.attributes,
-        // אנו מעדכנים את הסלאג שיהיה העברית
-        slug: correctSlug,
-        // ✅ וזה החלק החשוב ביותר: יצירת נתיב מלא ללינק
-        href: `/articles/${correctSlug}`, 
-      };
-    });
-  } catch {
+        return {
+          id: item.id || correctSlug,
+          _source: item._source || attrs._source || "strapi",
+          _publishedAt: item._publishedAt || attrs._publishedAt || null,
+          title: attrs.title || "כתבה ללא כותרת",
+          slug: correctSlug,
+          href: `/articles/${correctSlug}`,
+          category: attrs.category || "general",
+          subcategory: attrs.subcategory,
+          Values: Array.isArray(attrs.Values)
+            ? attrs.Values
+            : attrs.Values
+              ? [attrs.Values]
+              : [],
+          date: attrs.date || "",
+          time: attrs.time || "00:00",
+          headline: attrs.headline || attrs.title || "כתבה ללא כותרת",
+          subdescription: attrs.subdescription || "",
+          description: attrs.description || "",
+          tags: Array.isArray(attrs.tags) ? attrs.tags : [],
+          tags_txt: typeof attrs.tags_txt === "string" ? attrs.tags_txt : "",
+          image: attrs.image || null,
+          gallery: Array.isArray(attrs.gallery)
+            ? firstGalleryItem
+              ? [firstGalleryItem]
+              : []
+            : firstGalleryItem
+              ? { data: [firstGalleryItem] }
+              : null,
+          external_media_links: Array.isArray(attrs.external_media_links)
+            ? attrs.external_media_links
+            : [],
+        };
+      })
+      .filter(Boolean);
+  } catch (err) {
+    console.error("❌ HomePage fetchArticles error:", err);
     return [];
   }
 }
 
 /* -----------------------------------------------------------
-   🏠 עמוד הבית
+   עמוד הבית
 ----------------------------------------------------------- */
 export default async function HomePage() {
   const articles = await fetchArticles();

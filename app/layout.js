@@ -25,9 +25,21 @@ export const metadata = {
   description:
     "מגזין אופנועים ישראלי מוביל – חדשות אופנועים, סקירות דגמים, סקירת ציוד ומבחני דרך. כל מה שרוכב בישראל צריך לדעת.",
 
-  keywords: ["אופנועים", "מגזין אופנועים", "סקירות אופנועים", "חדשות רכב", "OnMotor Media", "יוסף סבג", "CF Moto", "מבחני דרכים"],
+  keywords: [
+    "אופנועים",
+    "מגזין אופנועים",
+    "סקירות אופנועים",
+    "חדשות רכב",
+    "OnMotor Media",
+    "יוסף סבג",
+    "CF Moto",
+    "מבחני דרכים",
+  ],
 
-  authors: [{ name: 'יוסף סבג', url: 'https://www.onmotormedia.com' }, { name: 'אסף אפרים' }],
+  authors: [
+    { name: 'יוסף סבג', url: 'https://www.onmotormedia.com' },
+    { name: 'אסף אפרים' },
+  ],
 
   icons: {
     icon: [
@@ -37,9 +49,7 @@ export const metadata = {
       { url: '/web-app-manifest-192x192.png', sizes: '192x192', type: 'image/png' },
       { url: '/web-app-manifest-512x512.png', sizes: '512x512', type: 'image/png' },
     ],
-    apple: [
-      { url: '/apple-touch-icon.png' },
-    ],
+    apple: [{ url: '/apple-touch-icon.png' }],
   },
 
   openGraph: {
@@ -80,23 +90,13 @@ function cleanSlug(rawSlug) {
     .replace(/^\/+/, '');
 }
 
+// בודק אך ורק tags_txt כדי לא לערבב עם התגיות הציבוריות (tags)
 function hasAnyTagKeyword(article, keywords) {
   const a = article.attributes || article;
-  const loweredKeywords = keywords.map((k) => k.toLowerCase());
+  if (typeof a.tags_txt !== 'string' || !a.tags_txt.trim()) return false;
 
-  if (typeof a.tags_txt === 'string' && a.tags_txt.trim()) {
-    const txt = a.tags_txt.toLowerCase();
-    if (loweredKeywords.some((k) => txt.includes(k))) return true;
-  }
-
-  if (Array.isArray(a.tags)) {
-    return a.tags.some((tag) => {
-      const name = (typeof tag === 'string' ? tag : tag?.name || '').toLowerCase();
-      return name && loweredKeywords.some((k) => name.includes(k));
-    });
-  }
-
-  return false;
+  const txt = a.tags_txt.toLowerCase();
+  return keywords.some((k) => txt.includes(k.toLowerCase()));
 }
 
 function extractShopifyImage(a) {
@@ -121,7 +121,10 @@ function extractDomainName(url) {
     const host = new URL(url).hostname.replace('www.', '');
     const parts = host.split('.');
     if (parts.length >= 3 && ['co', 'org', 'net'].includes(parts[parts.length - 2])) {
-      return parts[parts.length - 3].charAt(0).toUpperCase() + parts[parts.length - 3].slice(1);
+      return (
+        parts[parts.length - 3].charAt(0).toUpperCase() +
+        parts[parts.length - 3].slice(1)
+      );
     }
     return parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
   } catch {
@@ -182,7 +185,6 @@ function normalizeSidebarItem(item) {
 
   let finalImageUrl = DEFAULT_SIDEBAR_IMG;
 
-  // לכתבות שופיפי שולפים ישירות בלי תלות ב-resolveMainImage; ל-Strapi ו-populars שומרים על הלוגיקה הקיימת
   if (item._source === 'shopify') {
     finalImageUrl = extractShopifyImage(a);
   } else {
@@ -250,28 +252,29 @@ export default async function RootLayout({ children }) {
       "@type": "ImageObject",
       "url": "https://www.onmotormedia.com/web-app-manifest-512x512.png",
       "width": 512,
-      "height": 512
+      "height": 512,
     },
-    "description": "מגזין אופנועים ישראלי מוביל – חדשות אופנועים, סקירות דגמים, סקירת ציוד ומבחני דרך.",
+    "description":
+      "מגזין אופנועים ישראלי מוביל – חדשות אופנועים, סקירות דגמים, סקירת ציוד ומבחני דרך.",
     "founder": {
       "@type": "Person",
       "name": "יוסף סבג",
       "jobTitle": "מהנדס מכונות ומייסד",
-      "description": "מהנדס מכונות, יזם ומפתח האתר"
+      "description": "מהנדס מכונות, יזם ומפתח האתר",
     },
     "employee": [
       {
         "@type": "Person",
         "name": "אסף אפרים",
         "jobTitle": "עורך ובוחן אופנועים",
-        "description": "מכונאי אופנועים, רוכב בוחן ועורך תוכן"
-      }
+        "description": "מכונאי אופנועים, רוכב בוחן ועורך תוכן",
+      },
     ],
     "sameAs": [
       "https://www.facebook.com/OnMotorMedia",
       "https://www.instagram.com/onmotormedia",
-      "https://www.tiktok.com/@onmotormedia"
-    ]
+      "https://www.tiktok.com/@onmotormedia",
+    ],
   };
 
   return (
@@ -332,11 +335,12 @@ export default async function RootLayout({ children }) {
           </ClientLayout>
 
           <CookieBanner />
-
         </AuthModalProvider>
 
-        <Script src="https://cdn.enable.co.il/licenses/enable-L491236ornf8p4x2-1025-75004/init.js"
-                strategy="lazyOnload" />
+        <Script
+          src="https://cdn.enable.co.il/licenses/enable-L491236ornf8p4x2-1025-75004/init.js"
+          strategy="lazyOnload"
+        />
 
         {/* הערה: הסרנו מכאן את הסקריפט של פייסבוק (facebook-jssdk).
             הוא נטען כעת ישירות ובצורה מבוקרת מתוך קומפוננטת FacebookComments.jsx
