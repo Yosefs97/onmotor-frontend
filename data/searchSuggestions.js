@@ -1,3 +1,5 @@
+//data\searchSuggestions.js
+
 const searchSuggestions = [
   { title: "דף סקירות", path: "/reviews" },
   { title: "דף חדשות", path: "/news" },

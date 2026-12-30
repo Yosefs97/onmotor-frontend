@@ -1,10 +1,10 @@
+// components/SearchBar.jsx
 'use client';
-import React, { useState, useEffect, useId } from "react";
+import React, { useState, useEffect, useId, useMemo } from "react";
 import { useRouter } from 'next/navigation';
 import Fuse from 'fuse.js';
 import Image from 'next/image';
 import { IoClose } from "react-icons/io5";
-import generateSearchSuggestions from "@/lib/generateSearchSuggestions";
 
 export default function SearchBar({ onSelect = () => {} }) {
   const router = useRouter();
@@ -19,28 +19,42 @@ export default function SearchBar({ onSelect = () => {} }) {
   const inputId = useId();
 
   useEffect(() => {
+    let isMounted = true;
+
     async function fetchSuggestions() {
-      const data = await generateSearchSuggestions();
-      setSuggestions(data);
+      try {
+        const res = await fetch('/api/search-suggestions');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (isMounted && Array.isArray(data)) {
+          setSuggestions(data);
+        }
+      } catch (err) {
+        console.error('❌ שגיאה בטעינת הצעות חיפוש:', err);
+      }
     }
+
     fetchSuggestions();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  const fuse = new Fuse(suggestions, {
-    keys: ['title'],
-    threshold: 0.3,
-    includeMatches: true,
-    minMatchCharLength: 1,
-    ignoreLocation: true,
-    useExtendedSearch: true,
-  });
+  const fuse = useMemo(
+    () =>
+      new Fuse(suggestions, {
+        keys: ['title'],
+        threshold: 0.3,
+        includeMatches: true,
+        minMatchCharLength: 1,
+        ignoreLocation: true,
+        useExtendedSearch: true,
+      }),
+    [suggestions]
+  );
 
   const isPopular = !query.trim();
-  
-  // --- ⭐️ כאן התיקון ⭐️ ---
-  // החלפנו את 'popularSuggestions' (שלא מוגדר) ב-'suggestions' (שמכיל את הנתונים)
-  const showResults = (isFocused || isHovered) && (isPopular ? suggestions : filtered);
-  // --- ⭐️ סוף התיקון ⭐️ ---
+  const showResults = isFocused || isHovered ? (isPopular ? suggestions : filtered) : [];
 
   const handleChange = (e) => {
     const value = e.target.value;
@@ -53,10 +67,12 @@ export default function SearchBar({ onSelect = () => {} }) {
     }
 
     const results = fuse.search(value.trim());
-    setFiltered(results.map(result => ({
-      ...result.item,
-      matches: result.matches
-    })));
+    setFiltered(
+      results.map((result) => ({
+        ...result.item,
+        matches: result.matches,
+      }))
+    );
   };
 
   const handleSelect = (path) => {
@@ -74,14 +90,18 @@ export default function SearchBar({ onSelect = () => {} }) {
   };
 
   const highlightMatch = (text, matches) => {
-    const match = matches?.find(m => m.key === 'title');
+    const match = matches?.find((m) => m.key === 'title');
     if (!match || !match.indices.length) return text;
 
     const parts = [];
     let lastIndex = 0;
     match.indices.forEach(([start, end], i) => {
       parts.push(text.slice(lastIndex, start));
-      parts.push(<mark key={i} className="bg-yellow-300 px-0.5">{text.slice(start, end + 1)}</mark>);
+      parts.push(
+        <mark key={i} className="bg-yellow-300 px-0.5">
+          {text.slice(start, end + 1)}
+        </mark>
+      );
       lastIndex = end + 1;
     });
     parts.push(text.slice(lastIndex));
@@ -99,7 +119,6 @@ export default function SearchBar({ onSelect = () => {} }) {
         onSubmit={(e) => e.preventDefault()}
         className="relative w-full"
       >
-        {/* ✅ label משויך לשדה לפי id ייחודי */}
         <label htmlFor={inputId} className="sr-only">
           חיפוש באתר OnMotor Media
         </label>
@@ -168,7 +187,7 @@ export default function SearchBar({ onSelect = () => {} }) {
 
           {showResults.map((item, idx) => (
             <li
-              key={idx}
+              key={item.path || idx}
               onClick={() => handleSelect(item.path)}
               className={`flex items-center gap-2 cursor-pointer px-3 py-2
                 ${idx === activeIndex ? 'bg-gray-200 font-bold' : 'hover:bg-gray-100'}`}
