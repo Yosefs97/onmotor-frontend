@@ -1,3 +1,4 @@
+//app\api\comments\delete\route.js
 export async function POST(req) {
   try {
     const { id } = await req.json();

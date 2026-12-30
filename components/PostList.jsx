@@ -1,3 +1,4 @@
+//components\PostList.jsx
 export default function PostList(){return null}
 'use client';
 import Link from 'next/link';

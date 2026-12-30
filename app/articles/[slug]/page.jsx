@@ -9,7 +9,6 @@ import SimpleKeyValueTable from "@/components/SimpleKeyValueTable";
 import Tags from "@/components/Tags";
 import SimilarArticles from "@/components/SimilarArticles";
 import { notFound } from "next/navigation";
-import CommentsSection from "@/components/CommentsSection";
 import Gallery from "@/components/Gallery";
 import { labelMap } from "@/utils/labelMap";
 import InlineImage from "@/components/InlineImage";
@@ -24,6 +23,7 @@ import AudioPlayer from "@/components/AudioPlayer";
 import { getBrandedUrl } from "@/utils/cloudinary";
 import SafeHydration from "@/components/SafeHydration";
 import { getArticleBySlug, getSimilarArticlesUnified } from "@/lib/articles";
+import CommentForm from "@/components/CommentForm";
 
 const SITE_URL = "https://www.onmotormedia.com";
 const PLACEHOLDER_IMG = "/default-image.jpg";
@@ -713,7 +713,7 @@ export default async function ArticlePage({ params, searchParams }) {
 
           <SafeHydration>
             <div className="comments-section">
-              <CommentsSection articleUrl={`${SITE_URL}${article.href}`} />
+              <CommentForm articleSlug={realIdentifier || article.slug} />
             </div>
           </SafeHydration>
 

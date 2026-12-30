@@ -1,68 +1,121 @@
-import { parse } from 'cookie';
+// app/api/comments/create/route.js
+import { NextResponse } from 'next/server';
+import {
+  shopifyAdminFetch,
+  normalizeSlug,
+  metaobjectToComment,
+} from '@/lib/shopifyAdmin';
+
+export const dynamic = 'force-dynamic';
+
+const REQUIRE_MODERATION = process.env.COMMENTS_REQUIRE_MODERATION === 'true';
+
+// הגבלת קצב בסיסית בזיכרון (מונעת הצפה מיידית מאותו IP)
+const recentSubmissions = new Map();
+const COOLDOWN_MS = 20_000;
+
+const CREATE_COMMENT_MUTATION = `
+  mutation CreateArticleComment($metaobject: MetaobjectCreateInput!) {
+    metaobjectCreate(metaobject: $metaobject) {
+      metaobject {
+        id
+        capabilities {
+          publishable {
+            status
+          }
+        }
+        fields {
+          key
+          value
+        }
+      }
+      userErrors {
+        field
+        message
+        code
+      }
+    }
+  }
+`;
 
 export async function POST(req) {
   try {
     const body = await req.json();
 
-    const content = body.content ?? body.comment;
-    const articleIdRaw = body.articleId ?? body.article;
-    const parentId = body.parentId ?? null;
-
-    if (!content || !articleIdRaw) {
-      return new Response(JSON.stringify({ error: 'Missing fields', got: body }), {
-        status: 400, headers: { 'Content-Type': 'application/json' },
-      });
+    // שדה מלכודת לבוטים — אם מולא, מחזירים תשובה שקטה בלי לשמור
+    if (body.website && String(body.website).trim() !== '') {
+      return NextResponse.json({ moderated: true, data: null }, { status: 200 });
     }
 
-    // שליפת JWT מה-cookie
-    const cookies = parse(req.headers.get('cookie') || '');
-    const token = cookies.token;
-    if (!token) {
-      return new Response(JSON.stringify({ error: 'Not authenticated' }), {
-        status: 401, headers: { 'Content-Type': 'application/json' },
-      });
+    const articleSlug = normalizeSlug(body.articleSlug || body.articleId);
+    const authorName = String(body.authorName || '').trim().slice(0, 60);
+    const authorEmail = String(body.authorEmail || '').trim().slice(0, 120);
+    const content = String(body.content || '').trim().slice(0, 2000);
+
+    if (!articleSlug) {
+      return NextResponse.json({ error: 'חסר מזהה כתבה' }, { status: 400 });
+    }
+    if (authorName.length < 2) {
+      return NextResponse.json({ error: 'יש להזין שם (לפחות 2 תווים)' }, { status: 400 });
+    }
+    if (content.length < 2) {
+      return NextResponse.json({ error: 'יש להזין תוכן תגובה' }, { status: 400 });
     }
 
-    const articleId = Number(articleIdRaw);
+    // בדיקת Cooldown לפי IP
+    const ip =
+      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      req.headers.get('x-real-ip') ||
+      'unknown';
+    const lastTime = recentSubmissions.get(ip) || 0;
+    if (Date.now() - lastTime < COOLDOWN_MS) {
+      return NextResponse.json(
+        { error: 'נא להמתין מספר שניות לפני שליחת תגובה נוספת' },
+        { status: 429 }
+      );
+    }
 
-    // ✅ יצירה ב-Strapi – בלי connect
-    const createRes = await fetch(`${process.env.STRAPI_API_URL}/api/comments`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        data: {
-          content,
-          article: articleId,   // 👈 השינוי
-          parent_id: parentId,
+    const fields = [
+      { key: 'article_slug', value: articleSlug },
+      { key: 'author_name', value: authorName },
+      { key: 'content', value: content },
+      { key: 'likes', value: '0' },
+      { key: 'created_at', value: new Date().toISOString() },
+    ];
+
+    if (authorEmail) {
+      fields.push({ key: 'author_email', value: authorEmail });
+    }
+
+    const status = REQUIRE_MODERATION ? 'DRAFT' : 'ACTIVE';
+
+    const data = await shopifyAdminFetch(CREATE_COMMENT_MUTATION, {
+      metaobject: {
+        type: 'article_comment',
+        capabilities: {
+          publishable: { status },
         },
-      }),
+        fields,
+      },
     });
 
-    const created = await createRes.json();
-    if (!createRes.ok) {
-      return new Response(JSON.stringify({ error: created?.error || created }), {
-        status: createRes.status, headers: { 'Content-Type': 'application/json' },
-      });
+    const result = data?.metaobjectCreate;
+    if (result?.userErrors?.length) {
+      console.error('❌ Shopify metaobjectCreate userErrors:', result.userErrors);
+      return NextResponse.json(
+        { error: result.userErrors[0].message || 'שגיאה בשמירת התגובה' },
+        { status: 400 }
+      );
     }
 
-    const newCommentId = created?.data?.id;
+    recentSubmissions.set(ip, Date.now());
 
-    // שליפה חוזרת עם populate כדי להחזיר ל-frontend author ו-article
-    const fetchRes = await fetch(
-      `${process.env.STRAPI_API_URL}/api/comments/${newCommentId}?populate=author,article`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    const populated = await fetchRes.json();
-
-    return new Response(JSON.stringify({ data: populated.data }), {
-      status: 200, headers: { 'Content-Type': 'application/json' },
+    return NextResponse.json({
+      moderated: REQUIRE_MODERATION,
+      data: result?.metaobject ? metaobjectToComment(result.metaobject) : null,
     });
   } catch (err) {
-    return new Response(JSON.stringify({ error: 'Server error', details: String(err) }), {
-      status: 500, headers: { 'Content-Type': 'application/json' },
-    });
+    console.error('💥 Error creating Shopify comment:', err);
+    return NextResponse.json({ error: 'שגיאת שרת בשליחת התגובה' }, { status: 500 });
   }
 }
